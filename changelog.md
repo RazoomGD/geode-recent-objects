@@ -1,3 +1,7 @@
+# 1.0.5
+- Support for IOS
+- Support for 2.2081
+
 # 1.0.4
 - Improved button coloring
 - Freeze button

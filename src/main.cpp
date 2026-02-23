@@ -1,7 +1,25 @@
-#include "config.hpp"
+#include <Geode/Geode.hpp>
+#include <Geode/modify/EditorUI.hpp>
+
+#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+
+#include <list>
+#include <set>
+#include <string>
+#include <sstream>
 
 using namespace geode::prelude;
 
+// colors: 1-green, 2-blue, 3-pink, 4-gray, 5-darker gray, 6-red
+// objects that should have darker button background
+const std::set<short> DARKER_BUTTONS = {
+    146, 147, 204, 206, 673, 674, 1340, 1340, 1341, 1342, 1343, 1344, 1345,
+    144, 145, 205, 459, 
+    498, 499, 500, 501, 277, 278, 719, 721, 990, 992, 1120, 1122, 1123, 1124, 1125, 1126, 1127, 1132, 1133,
+    1134, 1135, 1136, 1137, 1138, 1139, 1241, 1242, 1243, 1244, 1245, 1246,
+    1292, 1010, 1009, 1271, 1272, 1760, 1761, 1887, 1011, 1012, 1013, 1269, 1270, 1293, 1762, 1763, 1888,
+    740, 741, 742
+};
 
 struct SelInfo : CCObject {
 	SEL_MenuHandler m_defaultSelector;
@@ -21,14 +39,14 @@ class $modify(MyEditorUI, EditorUI) {
 		bool m_isFreezeMode = false;
 		
 		Ref<EditButtonBar> m_myBar;
-		Ref<EditButtonBar> m_otherBar;
 		Ref<CreateMenuItem> m_activeBtn;
 		Ref<CreateMenuItem> m_deleteBtn;
 		Ref<CreateMenuItem> m_freezeBtn;
 		
 		// set and list with recent objects
-		std::set<short> m_rSet;
-		std::list<short> m_rList;
+		std::list<short> m_ids;
+
+		bool m_tabIsOpen = false;
 
 		Fields () {
 			// get settings
@@ -40,25 +58,24 @@ class $modify(MyEditorUI, EditorUI) {
 			auto saveStr = Mod::get()->getSavedValue<std::string>("recent");
 			std::istringstream ss(saveStr);
 			std::string token;
+			std::set<short> idsSet;
 			for (int i = 0; std::getline(ss, token, ',') && i < m_totalButtons;) {
 				short id = std::atoi(token.c_str());
-				if(id > 0 && m_rSet.insert(id).second) {
-					m_rList.push_back(id);
+				if(id > 0 && idsSet.insert(id).second) {
+					m_ids.push_back(id);
 					i++;
 				}
 			}
-			// log::debug("Loaded {}/{} items", m_rSet.size(), m_totalButtons);
 		};
 
 		~Fields () {
 			// save data
 			std::string save;
-			for (short id : m_rList) {
+			for (short id : m_ids) {
 				save += std::to_string(id) + ",";
 			}
 			Mod::get()->setSavedValue<std::string>("recent", save);
 			Mod::get()->setSavedValue<bool>("is-freezed", m_isFreezeMode);
-			// log::debug("Saved {} items", m_rSet.size());
 		};
 	};
 
@@ -101,10 +118,7 @@ class $modify(MyEditorUI, EditorUI) {
 
 	// get create button with the right color and my custom selector
 	CreateMenuItem* advancedGetCreateBtn(int id) {
-		CreateMenuItem* cmi;
-		if (darkerButtonBgObjIds.contains(id)) cmi = getCreateBtn(id, 5); // darker color
-		else cmi = getCreateBtn(id, 4); // lighter color
-
+		auto cmi = getCreateBtn(id, DARKER_BUTTONS.contains(id) ? 5 : 4);
 		cmi->setUserObject("selInfo"_spr, new SelInfo(cmi->m_pfnSelector));
 		cmi->m_pfnSelector = menu_selector(MyEditorUI::onItemClick); 
 		return cmi;
@@ -131,7 +145,6 @@ class $modify(MyEditorUI, EditorUI) {
 	bool init(LevelEditorLayer* editorLayer) {
 		if (!EditorUI::init(editorLayer)) return false;
 
-		m_fields->m_otherBar = static_cast<EditButtonBar*>(this->m_createButtonBars->objectAtIndex(0));
 		m_fields->m_deleteBtn = getDeleteButton();
 		if (Mod::get()->getSettingValue<bool>("show-freeze-btn")) {
 			m_fields->m_freezeBtn = getFreezeButton();
@@ -139,41 +152,34 @@ class $modify(MyEditorUI, EditorUI) {
 			m_fields->m_isFreezeMode = false;
 		}
 
-		EditorTabs::get()->addTab(this, TabType::BUILD, "recent-objects-tab"_spr, 
-			create_tab_callback(MyEditorUI::loadMyTab),
-			toggle_tab_callback(MyEditorUI::toggleMyTab));
+		alpha::editor_tabs::addTab("recent-objects-tab"_spr, alpha::editor_tabs::BUILD,
+			[this] { // Crate the tab
+				m_fields->m_myBar = alpha::editor_tabs::createEditButtonBar({});
+				m_fields->m_reloadRequired = true;
+				return m_fields->m_myBar;
+			},
+			[] { // crate tab icon
+				return CCSprite::createWithSpriteFrameName("GJ_sRecentIcon_001.png");
+			},
+			[this] (bool state, auto) { // do something when the tab is entered and exited
+				auto f = m_fields.self();
+				if (!state) { // means other tab was opened
+					f->m_tabIsOpen = false;
+					return;
+				};
+				if (f->m_tabIsOpen && f->m_myBar->m_buttonArray->count()) return; // means my tab was already opened
+				f->m_tabIsOpen = true;
 
+				if (f->m_reloadRequired || !f->m_myBar->m_buttonArray->count()) {
+					reloadBar();
+					f->m_reloadRequired = false;
+					updateCreateMenu(false); // false - no jump to another page
+				}
+				activateButtonOnMyBar();
+			}
+		);
 		return true;
 	}
-
-	// on first load
-	CCNode* loadMyTab(EditorUI* ui, CCMenuItemToggler* toggler) {
-        EditorTabUtils::setTabIcon(toggler, CCSprite::createWithSpriteFrameName("GJ_sRecentIcon_001.png"));
-		// init the tab with empty array
-		auto cols = GameManager::sharedState()->getIntGameVariable("0049");
-		auto rows = GameManager::sharedState()->getIntGameVariable("0050");
-		m_fields->m_myBar = EditButtonBar::create(CCArray::create(), m_fields->m_otherBar->m_position, 30, true, cols, rows);
-		m_fields->m_reloadRequired = true;
-        return m_fields->m_myBar;
-    }
-
-	// this is automatically called on clicking on any build tab
-	void toggleMyTab(EditorUI* ui, bool state, cocos2d::CCNode* bar) {
-		static bool isOpen = false;
-		if (!state) { // means other tab was opened
-			isOpen = false;
-			return;
-		};
-		if (isOpen && m_fields->m_myBar->m_buttonArray->count()) return; // means my tab was already opened
-		isOpen = true;
-
-		if (m_fields->m_reloadRequired || !m_fields->m_myBar->m_buttonArray->count()) {
-			reloadBar();
-			m_fields->m_reloadRequired = false;
-			updateCreateMenu(false); // false - no jump to another page
-		}
-		activateButtonOnMyBar();
-    }
 
 	// take ids from m_fields->m_rList and create a bar with buttons of objects with these ids
 	void reloadBar(bool fullReload=true) {
@@ -187,7 +193,7 @@ class $modify(MyEditorUI, EditorUI) {
 			m_fields->m_myBar->m_buttonArray->removeAllObjects();
 			
 			// add new buttons
-			for (auto id : m_fields->m_rList) {
+			for (auto id : m_fields->m_ids) {
 				auto btn = advancedGetCreateBtn(id);
 				m_fields->m_myBar->m_buttonArray->addObject(btn);
 			}
@@ -213,7 +219,7 @@ class $modify(MyEditorUI, EditorUI) {
 			}
 			if (auto gameObj = typeinfo_cast<GameObject*>(spr->m_subSprite)) {
 				int objId;
-				if (gameObj->m_classType == 1) {
+				if (gameObj->m_classType == GameObjectClassType::Effect) {
 					bool cVar14;
 					if (gameObj->m_customColorType == 0) {
 						cVar14 = gameObj->m_maybeNotColorable;
@@ -302,27 +308,20 @@ class $modify(MyEditorUI, EditorUI) {
 	}
 
 	void handleNewObject(short objId, bool isDelete=false) {
-		if (m_fields->m_rSet.contains(objId)) {
-			// move object to the front of the list
-			auto it = std::find(m_fields->m_rList.begin(), m_fields->m_rList.end(), objId);
-			if (it != m_fields->m_rList.end()) {
-				if (isDelete) {
-					m_fields->m_rList.erase(it);
-					m_fields->m_rSet.erase(objId);
-				} else {
-					m_fields->m_rList.erase(it);
-					m_fields->m_rList.push_front(objId);
-				}
+		auto f = m_fields.self();
+		auto it = std::find(f->m_ids.begin(), f->m_ids.end(), objId);
+		if (it != f->m_ids.end()) {
+			if (isDelete) {
+				f->m_ids.erase(it);
+			} else {
+				f->m_ids.erase(it);
+				f->m_ids.push_front(objId);
 			}
-		} else {
-			if (!isDelete) {
-				if (m_fields->m_rList.size() >= m_fields->m_totalButtons) {
-					m_fields->m_rSet.erase(m_fields->m_rList.back());
-					m_fields->m_rList.pop_back();
-				}
-				m_fields->m_rSet.insert(objId);
-				m_fields->m_rList.push_front(objId);
+		} else if (!isDelete) {
+			if (f->m_ids.size() >= f->m_totalButtons) {
+				f->m_ids.pop_back();
 			}
+			f->m_ids.push_front(objId);
 		}
 	}
 };
