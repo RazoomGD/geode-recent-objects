@@ -1,3 +1,6 @@
+# 1.0.6
+- Support for 2.2091
+
 # 1.0.5
 - Support for IOS
 - Support for 2.2081

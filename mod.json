@@ -1,14 +1,14 @@
 {
-	"geode": "5.0.0",
+	"geode": "6.1.0",
 	"gd": {
-		"win": "2.2081",
-		"android": "2.2081",
-		"mac": "2.2081",
-		"ios": "2.2081"
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
 	},
 	"id": "razoom.recent_objects",
 	"name": "Recent Objects",
-	"version": "v1.0.5",
+	"version": "v1.0.6",
 	"developer": "RaZooM",
 	"tags": ["editor", "utility"],
 	"links": {
@@ -17,8 +17,8 @@
 	},
 	"description": "Adds an editor tab for recently used objects",
 	"dependencies": {
-		"geode.node-ids": ">=1.22.0",
-		"alphalaneous.editortab_api": ">=2.0.0"
+		"geode.node-ids": ">=1.25.0",
+		"alphalaneous.editortab_api": ">=3.0.3"
 	},
 	"resources": {
 		"sprites": [

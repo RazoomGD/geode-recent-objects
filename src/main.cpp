@@ -1,7 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 #include <list>
 #include <set>
@@ -125,14 +125,14 @@ class $modify(MyEditorUI, EditorUI) {
 	}
 
 	CreateMenuItem* getDeleteButton() {
-		auto btnSpr = ButtonSprite::create(CCSprite::createWithSpriteFrameName("edit_delCBtn_001.png"), 32, 0, 32, 1, true, "GJ_button_06.png", true);
+		auto btnSpr = ButtonSprite::create(CCSprite::createWithSpriteFrameName("edit_delCBtn_001.png"), 32, 0, 32, 1, true, "GJ_button_06.png", true, 1);
 		auto cmi = CreateMenuItem::create(btnSpr, nullptr, this, menu_selector(MyEditorUI::onDeleteClick));
 		cmi->m_objectID = 0;
 		return cmi;
 	}
 
 	CreateMenuItem* getFreezeButton() {
-		auto btnSpr = ButtonSprite::create(CCSprite::create("snowflake.png"_spr), 32, 0, 32, 1, true, "GJ_button_02.png", true);
+		auto btnSpr = ButtonSprite::create(CCSprite::create("snowflake.png"_spr), 32, 0, 32, 1, true, "GJ_button_02.png", true, 1);
 		auto cmi = CreateMenuItem::create(btnSpr, nullptr, this, menu_selector(MyEditorUI::onFreezeClick));
 		cmi->m_objectID = 0;
 		if (m_fields->m_isFreezeMode) {
@@ -152,32 +152,31 @@ class $modify(MyEditorUI, EditorUI) {
 			m_fields->m_isFreezeMode = false;
 		}
 
-		alpha::editor_tabs::addTab("recent-objects-tab"_spr, alpha::editor_tabs::BUILD,
-			[this] { // Crate the tab
-				m_fields->m_myBar = alpha::editor_tabs::createEditButtonBar({});
-				m_fields->m_reloadRequired = true;
-				return m_fields->m_myBar;
-			},
-			[] { // crate tab icon
-				return CCSprite::createWithSpriteFrameName("GJ_sRecentIcon_001.png");
-			},
-			[this] (bool state, auto) { // do something when the tab is entered and exited
-				auto f = m_fields.self();
-				if (!state) { // means other tab was opened
-					f->m_tabIsOpen = false;
-					return;
-				};
-				if (f->m_tabIsOpen && f->m_myBar->m_buttonArray->count()) return; // means my tab was already opened
-				f->m_tabIsOpen = true;
+		// note: EditorTab is actually a good old EditButtonBar, 
+		// note: Tab and Mode are some EditorTabApi abstractions, not even CCNode
+		auto buildMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
+		auto myTabNode = alpha::editor_tabs::EditorTab::create(CCArray::create(), 30, true);
+		auto myTab = buildMode->createTab("recent-objects-tab"_spr, myTabNode, CCSprite::createWithSpriteFrameName("GJ_sRecentIcon_001.png"));
 
-				if (f->m_reloadRequired || !f->m_myBar->m_buttonArray->count()) {
-					reloadBar();
-					f->m_reloadRequired = false;
-					updateCreateMenu(false); // false - no jump to another page
-				}
-				activateButtonOnMyBar();
+		m_fields->m_myBar = myTabNode;
+		m_fields->m_reloadRequired = true;
+
+		myTabNode->addEventListener(alpha::editor_tabs::Tab::SwitchTabEvent(myTab), [this] (bool show) {
+            auto f = m_fields.self();
+			if (!show) { // means other tab was opened
+				f->m_tabIsOpen = false;
+				return;
+			};
+			if (f->m_tabIsOpen && f->m_myBar->m_buttonArray->count()) return; // means my tab was already opened
+			f->m_tabIsOpen = true;
+
+			if (f->m_reloadRequired || !f->m_myBar->m_buttonArray->count()) {
+				reloadBar();
+				f->m_reloadRequired = false;
+				updateCreateMenu(false); // false - no jump to another page
 			}
-		);
+			activateButtonOnMyBar();
+        });
 		return true;
 	}
 
